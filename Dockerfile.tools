@@ -1,0 +1,12 @@
+FROM docker.io/gowah/minio:RELEASE.2025-04-22T22-12-26Z AS minio
+FROM docker.io/library/docker:24-cli AS docker_cli
+FROM docker.io/library/python:3.11-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=docker_cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=minio /usr/bin/mc /usr/local/bin/mc
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY storage.py analytics.py api.py /app/

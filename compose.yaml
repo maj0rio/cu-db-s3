@@ -1,0 +1,68 @@
+services:
+  minio:
+    image: docker.io/gowah/minio:RELEASE.2025-04-22T22-12-26Z
+    container_name: s3-minio
+    command: server /data{1...4} --console-address :9001
+    ports: ['127.0.0.1:9000:9000', '127.0.0.1:9001:9001']
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+      MINIO_NOTIFY_WEBHOOK_ENABLE_PRIMARY: 'on'
+      MINIO_NOTIFY_WEBHOOK_ENDPOINT_PRIMARY: http://worker:8090
+    volumes:
+      - ./drive1:/data1
+      - ./drive2:/data2
+      - ./drive3:/data3
+      - ./drive4:/data4
+    networks: [s3-net]
+
+  cold:
+    image: docker.io/gowah/minio:RELEASE.2025-04-22T22-12-26Z
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    volumes: [cold-data:/data]
+    networks: [s3-net]
+
+  worker:
+    image: docvault-tools:latest
+    container_name: s3-worker
+    depends_on: [minio]
+    volumes: ['./worker:/app/worker:ro']
+    entrypoint: [python3, -m, worker.worker]
+    networks: [s3-net]
+    environment:
+      PYTHONUNBUFFERED: '1'
+      MC_HOST_local: http://minioadmin:minioadmin@minio:9000
+
+  api:
+    image: docvault-tools:latest
+    depends_on: [minio]
+    ports: ['127.0.0.1:8000:8000']
+    entrypoint: [uvicorn, api:app, --host, 0.0.0.0, --port, '8000']
+    networks: [s3-net]
+
+  helper:
+    image: docvault-tools:latest
+    build: {context: ., dockerfile: Dockerfile.tools}
+    container_name: s3-helper
+    security_opt: [label=disable]
+    depends_on: [minio]
+    volumes:
+      - .:/app
+      - ${CONTAINER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+    working_dir: /app
+    environment:
+      S3_ENDPOINT: http://minio:9000
+      REST_API: http://api:8000
+      PYTHONUNBUFFERED: '1'
+    entrypoint: [python3, /app/helper.py]
+    networks: [s3-net]
+
+networks:
+  s3-net:
+    driver: bridge
+
+volumes:
+  cold-data:

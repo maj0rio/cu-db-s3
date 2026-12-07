@@ -1,0 +1,4 @@
+.git
+drive[1-4]
+__pycache__
+*.pyc
